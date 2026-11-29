@@ -1,339 +1,111 @@
-# Airfacts
+# Airfacts 3.0 ✈️
 
-Neo4j database that provides information about airports, airlines, and flight routes worldwide.
+Real-time aviation radar, NOAA METAR/TAF weather, Neo4j route graph API, and Model Context Protocol (MCP) server—powered by **100% free, zero-API-key aviation feeds** and ready for **\$0 deployment on Vercel + Neo4j AuraDB Free**.
 
-## Background
+## What's New in v3.0
 
-As an aviation enthusiast, I wanted to create a project that provides easy access to aviation data. While there are existing APIs, many are paid services. This project uses FastAPI and Neo4j to offer a free alternative for retrieving information about airports, airlines, and routes.
+- **Live ADS-B Airspace Radar (`adsb.lol` v2 + OpenSky Fallback):** Track live aircraft positions, altitudes, ground speeds, headings, registrations, and squawks worldwide without API keys.
+- **Live Callsign → Route Enrichment (`ADSBdb` + Neo4j):** Click any airborne callsign to resolve its origin/destination airports and cross-check it against your Neo4j `[:ROUTE]` and `:Airline` graph.
+- **Live Airport Weather (`aviationweather.gov`):** Real-time NOAA METAR & TAF reports with color-coded flight categories (`VFR`, `MVFR`, `IFR`, `LIFR`).
+- **Interactive 3D Globe & 2D Radar Web App (`web/`):** Built with React 19, TypeScript, Vite, Tailwind CSS v4, and MapLibre GL JS v5 (free CARTO Dark Matter vector tiles—no Mapbox token needed).
+- **Continuous Live Graph Data Pipeline (`api/services/pipeline.py`):** Replaces frozen static OpenFlights files with live feeds—nightly **OurAirports** airfields, daily **ADSB.lol / Virtual Radar** standing airlines & active route callsigns (~185k unique routes across 630k+ flight schedules), live **Wikidata SPARQL** airline metadata, and **real-time ADS-B + ADSBdb write-through route learning**.
+- **Multi-Hop Neo4j Route Pathfinding:** Find shortest flight paths across 185,000+ live routes (`shortestPath((src)-[:ROUTE*1..k]->(dst))`) and visualize geodesic arcs on the globe.
+- **Airfacts MCP Server (`mcp_server/`):** Connect Claude, Cursor, or Antigravity directly to your Neo4j graph and live airspace feeds.
+- **Free Single-Origin Vercel Deployment:** Serves both the React SPA and FastAPI Python serverless backend on one Vercel Hobby project with Edge CDN caching (`CDN-Cache-Control`).
 
-## Features
+---
 
-- 🛫 **Airports**: Search airports by IATA code, city, or country
-- ✈️ **Airlines**: Get airline information by IATA code or country
-- 🗺️ **Routes**: Find flight routes between airports
-- 📊 **Real-time Data**: Data fetched from OpenFlights
-- 🚀 **Fast API**: Built with FastAPI for high performance
-- 📝 **Auto Documentation**: Interactive API docs at `/docs`
-- 🎨 **Dashboard**: Interactive Streamlit dashboard for data visualization
-
-## Quick Start
+## Quick Start (Local Development)
 
 ### Prerequisites
+- Python 3.11+ with [`uv`](https://docs.astral.sh/uv/)
+- Node.js 20+
+- Docker (optional locally—live ADS-B radar & NOAA weather work immediately using built-in hub fallbacks even before Neo4j starts)
 
-- Python 3.8 or higher
-- Docker (for Neo4j database)
-- Git
-
-### Easy Setup (macOS/Linux)
-
-**Option 1: Using the automated script**
-
+### 1. Install Dependencies
 ```bash
-chmod +x start.sh
-./start.sh
+make setup
 ```
 
-**Option 2: Using Make commands**
-
-```bash
-make all      # Complete setup
-make start    # Start the API server
-```
-
-Run `make help` to see all available commands.
-
-These automated tools will:
-
-- Create a virtual environment
-- Install all dependencies
-- Start Neo4j in Docker
-- Optionally load data from OpenFlights
-- Start the API server
-
-### Manual Installation
-
-1. **Clone the repository**
-
-   ```bash
-   git clone https://github.com/catlikeflyer/airfacts.git
-   cd airfacts
-   ```
-
-2. **Create a virtual environment**
-
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-   ```
-
-3. **Install dependencies**
-
-   ```bash
-   pip install -r requirements-minimal.txt
-   ```
-
-4. **Set up Neo4j Database**
-
-   Choose one of the following options:
-
-   **Option A: Using Docker (Recommended)**
-
-   ```bash
-   docker run --name neo4j \
-     -p 7474:7474 -p 7687:7687 \
-     -d \
-     -v $HOME/neo4j/data:/data \
-     -v $HOME/neo4j/logs:/logs \
-     -v $HOME/neo4j/import:/var/lib/neo4j/import \
-     -v $HOME/neo4j/plugins:/plugins \
-     --env NEO4J_AUTH=neo4j/airfacts-pw \
-     neo4j:latest
-   ```
-
-   **Option B: Using Neo4j Desktop**
-
-   - Download and install [Neo4j Desktop](https://neo4j.com/download/)
-   - Create a new database
-   - Set username to `neo4j` and password to `airfacts-pw`
-   - Start the database on `bolt://localhost:7687`
-
-5. **Load data into Neo4j**
-
-   ```bash
-   cd neo4j
-   python3 loader.py
-   ```
-
-   This will fetch data from OpenFlights and populate your Neo4j database. This may take a few minutes.
-
-6. **Run the API**
-
-   ```bash
-   cd ../api
-   uvicorn main:app --reload --host 0.0.0.0 --port 8000
-   ```
-
-7. **Access the API**
-
-   - API: http://localhost:8000
-   - Interactive Docs: http://localhost:8000/docs
-   - Neo4j Browser: http://localhost:7474
-
-8. **(Optional) Run the Dashboard**
-   ```bash
-   cd ../dashboard
-   pip install -r requirements.txt
-   streamlit run app.py
-   ```
-   - Dashboard: http://localhost:8501
-
-## Dashboard Features
-
-### Phase 1 (MVP) ✅ Complete
-
-- ✅ Airport search and details
-- ✅ Simple route finder between two airports
-- ✅ Basic statistics (total airports, airlines, routes)
-- ✅ Map with all airports plotted
-
-### Phase 2 🚧 Work in Progress
-
-- ✅ Airline route networks on map
-- ✅ Top N airports/airlines charts
-- 🚧 Distance-based filtering
-- 🚧 Graph visualization
-
-### Phase 3 📋 Planned
-
-- 📋 Shortest path algorithm
-- 📋 Advanced analytics
-- 📋 Export functionality
-- 📋 Real-time filtering
-
-## Usage Examples
-
-### Get all airports (with pagination)
-
-```bash
-curl "http://localhost:8000/api/airports/?limit=10&skip=0"
-```
-
-### Get a specific airport by IATA code
-
-```bash
-curl "http://localhost:8000/api/airports/JFK"
-```
-
-### Get airports in a specific country
-
-```bash
-curl "http://localhost:8000/api/airports/country/United%20States"
-```
-
-### Get all airlines
-
-```bash
-curl "http://localhost:8000/api/airlines/?limit=10"
-```
-
-### Get routes from an airport
-
-```bash
-curl "http://localhost:8000/api/routes/source/JFK"
-```
-
-### Get routes between two airports
-
-```bash
-curl "http://localhost:8000/api/routes/source/JFK/destination/LAX"
-```
-
-## API Endpoints
-
-### Airports
-
-- `GET /api/airports/` - Get all airports (paginated)
-- `GET /api/airports/{iata}` - Get airport by IATA code
-- `GET /api/airports/country/{country}` - Get airports by country
-
-### Airlines
-
-- `GET /api/airlines/` - Get all airlines (paginated)
-- `GET /api/airlines/{iata}` - Get airline by IATA code
-- `GET /api/airlines/country/{country}` - Get airlines by country
-
-### Routes
-
-- `GET /api/routes/source/{iata}` - Get routes from an airport
-- `GET /api/routes/destination/{iata}` - Get routes to an airport
-- `GET /api/routes/source/{source}/destination/{dest}` - Get routes between two airports
-- `GET /api/routes/airline/{iata}` - Get all routes for an airline
-
-For detailed schema information, see [API_SCHEMAS.md](API_SCHEMAS.md)
-
-## Database Structure
-
-The project uses a Neo4j database. To run the database, you need to have Docker installed.
-
-### Database Schema
-
-The data is fetched directly from [OpenFlights](https://openflights.org/data.html) and stored in a Neo4j database. The database is structured as follows:
-
-### Nodes
-
-- Airport Node: Represents an airport and contains attributes such as:
-  - AirportID
-  - Name
-  - City
-  - Country
-  - IATA
-  - ICAO
-  - Latitude
-  - Longitude
-  - Altitude
-  - Timezone
-  - DST
-  - Tz database time zone
-  - Type
-  - Source
-- Each airport node will be uniquely identified by the IATA code (e.g., "JFK", "LAX").
-- Airline Node: Represents an airline and contains attributes such as:
-  - AirlineID
-  - Name
-  - Alias
-  - ICAO
-  - Callsign
-  - Country
-  - Active
-- Each airline node will be uniquely identified by the IATA code of the airline (e.g., "AA" for American Airlines).
-
-### Relationships (Edges)
-
-- ROUTE Relationship: Represents a flight route between two airports and contains properties such as:
-  - Stops: Number of stops on the route (0 for direct flights)
-  - Equipment: The aircraft type used on the route
-  - Codeshare: Indicates if it's a codeshare route (e.g., "Y" or null)
-  - Airline: The airline that operates the route (linked to the Airline node)
-  - Example: A ROUTE relationship connects a source airport (e.g., JFK) to a destination airport (e.g., LAX), and the relationship contains the airline's name, number of stops, and aircraft used.
-- OPERATES_AT Relationship (Optional): Represents the relationship between an Airline and an Airport showing that the airline operates at the airport. This is not strictly necessary but can be useful for certain queries.
-  - Example: An Airline (e.g., AA) operates at a specific Airport (e.g., JFK).
-
-## Development
-
-### Project Structure
-
-```
-airfacts/
-├── api/                      # FastAPI application
-│   ├── main.py              # Main application entry point
-│   ├── database.py          # Neo4j connection
-│   ├── schemas.py           # Pydantic models
-│   └── routers/             # API route handlers
-│       ├── airports.py
-│       ├── airlines.py
-│       └── routes.py
-├── neo4j/                   # Database related files
-│   ├── loader.py            # Data loading script
-│   ├── Dockerfile           # Neo4j container config
-│   └── cypher/              # Cypher query files
-│       ├── load_airport.cypher
-│       ├── load_airline.cypher
-│       └── load_route.cypher
-├── requirements-minimal.txt  # Python dependencies
-└── README.md                # This file
-```
-
-### Running in Development Mode
-
-Start the API with auto-reload on code changes:
-
-```bash
-cd api
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
-
-### Environment Variables
-
-The application uses environment variables for configuration. You can set them using a `.env` file in the project root.
-
-**Create a `.env` file:**
-
+### 2. Start Local Neo4j & Sync Live Graph (Optional for Graph Pathfinding)
 ```bash
 cp .env.example .env
+make up
+make sync      # Full live sync: OurAirports + ADSB.lol/VRS + Wikidata + live ADS-B harvest
+make harvest   # Quick real-time ADS-B airspace route harvest across global hubs
 ```
 
-**Edit `.env` with your configuration:**
+### 3. Start Backend & Web Radar
+In two terminals:
+```bash
+make api   # FastAPI at http://localhost:8000 (Swagger docs at /docs)
+make web   # React Radar App at http://localhost:5173
+```
+
+---
+
+## Deploy Live for Free (Vercel + Neo4j AuraDB Free)
+
+1. **Create a Free Neo4j AuraDB Instance:**
+   - Sign up at [neo4j.com/cloud/aura-free](https://neo4j.com/cloud/aura-free/) and copy your `NEO4J_URI` (`neo4j+s://...`), `NEO4J_USERNAME`, and `NEO4J_PASSWORD`.
+   - Sync live aviation data into your AuraDB instance:
+     ```bash
+     NEO4J_URI="neo4j+s://<your-id>.databases.neo4j.io" \
+     NEO4J_USERNAME="neo4j" \
+     NEO4J_PASSWORD="<your-password>" \
+     uv run python database/loader.py --mode full
+     ```
+2. **Deploy to Vercel (Hobby Free Tier):**
+   - Import your `airfacts` GitHub repository in [Vercel](https://vercel.com/new) (leave Root Directory as `.`—`vercel.json` handles building `web/` and routing `/api/*` to FastAPI automatically).
+   - Add Environment Variables in Vercel:
+     - `NEO4J_URI`
+     - `NEO4J_USERNAME`
+     - `NEO4J_PASSWORD`
+   - Deploy! Vercel's Edge CDN automatically caches live ADS-B (`15s`), weather (`5m`), and graph lookups (`1h`).
+3. **Optional Keep-Alive for AuraDB Free:**
+   - Add a repository variable `AIRFACTS_LIVE_URL` (e.g. `https://airfacts.vercel.app`) in GitHub **Settings → Secrets and variables → Actions → Variables** so `.github/workflows/keepalive.yml` pings `/api/health` every 48 hours and prevents AuraDB Free from auto-pausing.
+
+---
+
+## Airfacts MCP Server (AI Agent Integration)
+
+Add Airfacts to your MCP configuration (`mcp_config.json` / `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "airfacts": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/Users/dhnam/Desktop/Projects/brand-builders/airfacts",
+        "run",
+        "--extra",
+        "mcp",
+        "python",
+        "-m",
+        "mcp_server.server"
+      ]
+    }
+  }
+}
+```
+
+### Exposed MCP Tools
+- `search_airports(query, limit)` — Search Neo4j airports by IATA, ICAO, city, or name.
+- `find_shortest_route(source_iata, destination_iata, max_hops)` — Multi-hop Neo4j route pathfinder.
+- `get_airport_live_status(airport_code, radius_nm, max_aircraft)` — Combined airport profile + live NOAA METAR/TAF + nearby ADS-B aircraft.
+- `track_live_flight(callsign)` — Live position, altitude, speed, heading, and resolved origin → destination route.
+- `get_live_airspace(latitude, longitude, radius_nm, limit)` — Regional ADS-B radar snapshot.
+
+---
+
+## Running Tests
 
 ```bash
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=airfacts-pw
+make test
 ```
-
-Alternatively, you can export environment variables in your shell:
-
-```bash
-export NEO4J_URI="bolt://localhost:7687"
-export NEO4J_USERNAME="neo4j"
-export NEO4J_PASSWORD="airfacts-pw"
-```
-
-The application automatically loads variables from `.env` using python-dotenv.
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## Troubleshooting
-
-Having issues? Check out the [Troubleshooting Guide](TROUBLESHOOTING.md) for common problems and solutions.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Data Source
-
-The data is retrieved from the following source:
-
-- [OpenFlights](https://openflights.org/data.html) - Airport, airline, and route data
+MIT © [Do Hyun Nam](https://dhnam.me)

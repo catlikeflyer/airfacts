@@ -4,9 +4,18 @@ Detailed Neo4j Connection Diagnostic Tool
 
 from dotenv import load_dotenv
 import os
+import socket
+
+try:
+    import certifi
+
+    if os.environ.get("SSL_CERT_FILE") in (None, "", "/etc/ssl/cert.pem"):
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+except ImportError:
+    pass
+
 from neo4j import GraphDatabase
 from neo4j.exceptions import ServiceUnavailable, AuthError
-import socket
 
 # Load environment variables
 load_dotenv()

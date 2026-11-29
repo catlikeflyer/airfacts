@@ -1,6 +1,15 @@
-from neo4j import GraphDatabase
 import os
 from typing import List, Dict, Any, Optional
+
+try:
+    import certifi
+
+    if os.environ.get("SSL_CERT_FILE") in (None, "", "/etc/ssl/cert.pem"):
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+except ImportError:
+    pass
+
+from neo4j import GraphDatabase
 from dotenv import load_dotenv
 
 # Load environment variables from .env file

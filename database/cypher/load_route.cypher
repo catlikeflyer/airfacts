@@ -1,17 +1,15 @@
-MATCH
-  (source:Airport {IATA: $`Source airport`}),
-  (destination:Airport {IATA: $`Destination airport`}),
-  (airline:Airline {IATA: $Airline})
-MERGE
-  (source)-[r:ROUTE {Airline: $Airline, Destination: $`Destination airport`}]->
-  (destination)
-  ON CREATE SET
-    r.Stops = toInteger($Stops),
-    r.Equipment = $Equipment,
-    r.Codeshare = $Codeshare,
-    r.Distance = toFloat($Distance)
-  ON MATCH SET
-    r.Stops = coalesce(r.Stops, toInteger($Stops)),
-    r.Equipment = coalesce(r.Equipment, $Equipment),
-    r.Codeshare = coalesce(r.Codeshare, $Codeshare),
-    r.Distance = coalesce(r.Distance, toFloat($Distance));
+UNWIND $rows AS row
+MATCH (source:Airport {IATA: row.OriginAirport}), (destination:Airport {IATA: row.Destination})
+MERGE (source)-[r:ROUTE {Airline: row.Airline, Destination: row.Destination}]->(destination)
+SET r.AirlineICAO = coalesce(row.AirlineICAO, r.AirlineICAO),
+    r.Stops = coalesce(row.Stops, 0),
+    r.Distance = coalesce(row.Distance, r.Distance),
+    r.FlightCount = coalesce(row.FlightCount, r.FlightCount, 1),
+    r.FlightNumbers = CASE
+        WHEN row.FlightNumbers IS NOT NULL AND size(row.FlightNumbers) > 0 THEN row.FlightNumbers
+        ELSE coalesce(r.FlightNumbers, [])
+    END,
+    r.Equipment = coalesce(row.Equipment, r.Equipment),
+    r.Source = row.Source,
+    r.UpdatedAt = row.UpdatedAt,
+    r.LastSeenAt = coalesce(row.LastSeenAt, r.LastSeenAt);

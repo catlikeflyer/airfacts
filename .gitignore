@@ -1,6 +1,14 @@
 .env
+.env.*
+!.env.example
 .venv/
-.env.local
+node_modules/
 .node_modules/
+web/node_modules/
+web/dist/
+.vercel/
+.pytest_cache/
+.ruff_cache/
 .DS_Store
 __pycache__/
+*.pyc
