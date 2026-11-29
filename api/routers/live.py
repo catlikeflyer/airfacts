@@ -28,7 +28,10 @@ router = APIRouter()
 
 
 def _get_http_client(request: Request) -> httpx.AsyncClient | None:
-    return getattr(request.app.state, "http_client", None)
+    client = getattr(request.app.state, "http_client", None)
+    if client is not None and not client.is_closed:
+        return client
+    return None
 
 
 @router.get("/nearby", response_model=LiveAirspaceResponse)

@@ -12,6 +12,7 @@ from api.schemas import LiveAircraft, ResolvedFlightRoute, RouteEndpoint
 from api.services.cache import adsb_cache, routeset_cache
 
 ADSB_BASE_URL = os.getenv("ADSB_BASE_URL", "https://api.adsb.lol").rstrip("/")
+ADSB_FI_BASE_URL = os.getenv("ADSB_FI_BASE_URL", "https://opendata.adsb.fi/api").rstrip("/")
 OPENSKY_BASE_URL = os.getenv("OPENSKY_BASE_URL", "https://opensky-network.org/api").rstrip("/")
 ADSBDB_BASE_URL = os.getenv("ADSBDB_BASE_URL", "https://api.adsbdb.com/v0").rstrip("/")
 
@@ -28,8 +29,8 @@ def _extract_airline_icao(callsign: str | None) -> str | None:
     return None
 
 
-def _parse_adsb_lol_aircraft(raw: dict[str, Any]) -> LiveAircraft | None:
-    """Normalize a single readsb v2 aircraft object from adsb.lol."""
+def _parse_adsb_lol_aircraft(raw: dict[str, Any], source: str = "adsb.lol") -> LiveAircraft | None:
+    """Normalize a single readsb v2 aircraft object from adsb.lol or adsb.fi."""
     lat = raw.get("lat")
     lon = raw.get("lon")
     hex_code = raw.get("hex")
@@ -63,7 +64,7 @@ def _parse_adsb_lol_aircraft(raw: dict[str, Any]) -> LiveAircraft | None:
         vertical_rate_fpm=vrate,
         squawk=str(raw["squawk"]) if raw.get("squawk") else None,
         category=str(raw["category"]) if raw.get("category") else None,
-        source="adsb.lol",
+        source=source,
         airline_icao=_extract_airline_icao(callsign),
     )
 
@@ -131,12 +132,34 @@ async def fetch_aircraft_near(
             aircraft = [
                 parsed
                 for raw in payload.get("ac", [])
-                if (parsed := _parse_adsb_lol_aircraft(raw)) is not None
+                if (parsed := _parse_adsb_lol_aircraft(raw, source="adsb.lol")) is not None
             ]
             adsb_cache[cache_key] = (aircraft, "adsb.lol")
             return [ac.model_copy(deep=True) for ac in aircraft[:limit]], "adsb.lol"
         except (httpx.HTTPError, ValueError):
-            # Fallback: OpenSky Network bounding box
+            pass
+
+        # Fallback 1: adsb.fi opendata v2 (cloud/datacenter-friendly readsb feed)
+        try:
+            fi_url = (
+                f"{ADSB_FI_BASE_URL}/v2/lat/{lat:.4f}/lon/{lon:.4f}/dist/{int(clamped_radius)}"
+            )
+            fi_resp = await client.get(fi_url)
+            fi_resp.raise_for_status()
+            fi_payload = fi_resp.json()
+            raw_list = fi_payload.get("aircraft") or fi_payload.get("ac") or []
+            aircraft = [
+                parsed
+                for raw in raw_list
+                if (parsed := _parse_adsb_lol_aircraft(raw, source="adsb.fi")) is not None
+            ]
+            adsb_cache[cache_key] = (aircraft, "adsb.fi")
+            return [ac.model_copy(deep=True) for ac in aircraft[:limit]], "adsb.fi"
+        except (httpx.HTTPError, ValueError):
+            pass
+
+        # Fallback 2: OpenSky Network bounding box
+        try:
             deg_lat = clamped_radius / 60.0
             cos_lat = max(0.2, math.cos(math.radians(lat)))
             deg_lon = clamped_radius / (60.0 * cos_lat)
@@ -156,6 +179,8 @@ async def fetch_aircraft_near(
             ]
             adsb_cache[cache_key] = (aircraft, "opensky")
             return [ac.model_copy(deep=True) for ac in aircraft[:limit]], "opensky"
+        except (httpx.HTTPError, ValueError):
+            return [], "unavailable"
     finally:
         if owns_client:
             await client.aclose()
@@ -165,7 +190,7 @@ async def fetch_aircraft_by_callsign(
     callsign: str,
     http_client: httpx.AsyncClient | None = None,
 ) -> LiveAircraft | None:
-    """Fetch live telemetry for a specific flight callsign via adsb.lol."""
+    """Fetch live telemetry for a specific flight callsign via adsb.lol with adsb.fi fallback."""
     clean_cs = callsign.strip().upper()
     if not clean_cs:
         return None
@@ -177,15 +202,25 @@ async def fetch_aircraft_by_callsign(
     owns_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=8.0, headers={"User-Agent": USER_AGENT})
     try:
-        resp = await client.get(f"{ADSB_BASE_URL}/v2/callsign/{clean_cs}")
-        resp.raise_for_status()
-        ac_list = resp.json().get("ac") or []
-        for raw in ac_list:
-            parsed = _parse_adsb_lol_aircraft(raw)
-            if parsed is not None:
-                adsb_cache[cache_key] = parsed
-                return parsed.model_copy(deep=True)
-        adsb_cache[cache_key] = None
+        providers = (
+            ("adsb.lol", f"{ADSB_BASE_URL}/v2/callsign/{clean_cs}"),
+            ("adsb.fi", f"{ADSB_FI_BASE_URL}/v2/callsign/{clean_cs}"),
+        )
+        for source_name, url in providers:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+                payload = resp.json()
+                ac_list = payload.get("ac") or payload.get("aircraft") or []
+                for raw in ac_list:
+                    parsed = _parse_adsb_lol_aircraft(raw, source=source_name)
+                    if parsed is not None:
+                        adsb_cache[cache_key] = parsed
+                        return parsed.model_copy(deep=True)
+                adsb_cache[cache_key] = None
+                return None
+            except (httpx.HTTPError, ValueError):
+                continue
         return None
     finally:
         if owns_client:

@@ -14,6 +14,7 @@ from api.main import app
 from api.services.cache import clear_all_caches
 from api.services.live_adsb import (
     ADSB_BASE_URL,
+    ADSB_FI_BASE_URL,
     ADSBDB_BASE_URL,
     OPENSKY_BASE_URL,
     enrich_aircraft_from_neo4j,
@@ -265,8 +266,44 @@ async def test_adsb_lol_parsing_and_ground_handling():
 
 
 @respx.mock
+async def test_adsb_fi_automatic_fallback_when_adsb_lol_rate_limited():
+    respx.get(url__startswith=f"{ADSB_BASE_URL}/v2/point/").mock(
+        return_value=httpx.Response(429)
+    )
+    respx.get(url__startswith=f"{ADSB_FI_BASE_URL}/v2/lat/").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "aircraft": [
+                    {
+                        "hex": "a1b2c3",
+                        "flight": "JBU101  ",
+                        "r": "N123JB",
+                        "t": "A320",
+                        "lat": 40.65,
+                        "lon": -73.79,
+                        "alt_baro": 12000,
+                        "gs": 310.0,
+                        "track": 95.0,
+                    }
+                ]
+            },
+        )
+    )
+
+    aircraft, source = await fetch_aircraft_near(40.6398, -73.7789, radius_nm=75)
+    assert source == "adsb.fi"
+    assert len(aircraft) == 1
+    assert aircraft[0].callsign == "JBU101"
+    assert aircraft[0].source == "adsb.fi"
+
+
+@respx.mock
 async def test_opensky_automatic_fallback_when_adsb_lol_fails():
     respx.get(url__startswith=f"{ADSB_BASE_URL}/v2/point/").mock(
+        return_value=httpx.Response(503)
+    )
+    respx.get(url__startswith=f"{ADSB_FI_BASE_URL}/v2/lat/").mock(
         return_value=httpx.Response(503)
     )
     respx.get(f"{OPENSKY_BASE_URL}/states/all").mock(
@@ -305,6 +342,23 @@ async def test_opensky_automatic_fallback_when_adsb_lol_fails():
     assert aircraft[0].callsign == "BAW117"
     assert aircraft[0].airline_icao == "BAW"
     assert aircraft[0].altitude_ft == 30000
+
+
+@respx.mock
+async def test_graceful_empty_fallback_when_all_adsb_feeds_fail():
+    respx.get(url__startswith=f"{ADSB_BASE_URL}/v2/point/").mock(
+        return_value=httpx.Response(429)
+    )
+    respx.get(url__startswith=f"{ADSB_FI_BASE_URL}/v2/lat/").mock(
+        return_value=httpx.Response(503)
+    )
+    respx.get(f"{OPENSKY_BASE_URL}/states/all").mock(
+        return_value=httpx.Response(429)
+    )
+
+    aircraft, source = await fetch_aircraft_near(40.6398, -73.7789, radius_nm=75)
+    assert source == "unavailable"
+    assert aircraft == []
 
 
 @respx.mock
