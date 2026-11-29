@@ -6,8 +6,17 @@ This script checks the connection to the Neo4j database and displays basic infor
 
 from dotenv import load_dotenv
 import os
-from neo4j import GraphDatabase
 import sys
+
+try:
+    import certifi
+
+    if os.environ.get("SSL_CERT_FILE") in (None, "", "/etc/ssl/cert.pem"):
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+except ImportError:
+    pass
+
+from neo4j import GraphDatabase
 
 # Load environment variables from .env file
 load_dotenv()
@@ -66,9 +75,9 @@ def check_connection():
             result = session.run(
                 """
                 MATCH (a:Airport)
-                WHERE a.iata_code IS NOT NULL
-                RETURN a.name as name, a.iata_code as iata, 
-                       a.city as city, a.country as country
+                WHERE a.IATA IS NOT NULL
+                RETURN a.Name as name, a.IATA as iata, 
+                       a.City as city, a.Country as country
                 LIMIT 1
             """
             )
@@ -81,9 +90,9 @@ def check_connection():
             result = session.run(
                 """
                 MATCH (a:Airline)
-                WHERE a.iata_code IS NOT NULL
-                RETURN a.name as name, a.iata_code as iata, 
-                       a.country as country
+                WHERE a.IATA IS NOT NULL
+                RETURN a.Name as name, a.IATA as iata, 
+                       a.Country as country
                 LIMIT 1
             """
             )
@@ -96,9 +105,9 @@ def check_connection():
             result = session.run(
                 """
                 MATCH (src:Airport)-[r:ROUTE]->(dst:Airport)
-                WHERE src.iata_code IS NOT NULL AND dst.iata_code IS NOT NULL
-                RETURN src.iata_code as src, dst.iata_code as dst, 
-                       r.airline as airline
+                WHERE src.IATA IS NOT NULL AND dst.IATA IS NOT NULL
+                RETURN src.IATA as src, dst.IATA as dst, 
+                       r.Airline as airline
                 LIMIT 1
             """
             )

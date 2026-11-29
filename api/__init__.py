@@ -1,0 +1,1 @@
+"""Airfacts FastAPI package."""

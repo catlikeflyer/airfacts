@@ -1,64 +1,44 @@
-.PHONY: help install setup start start-neo4j stop-neo4j load-data clean test dashboard install-dashboard
+.PHONY: help setup up down seed sync harvest api mcp web test clean dashboard
 
-help: ## Show this help message
+help: ## Show available commands
 	@echo 'Usage: make [target]'
 	@echo ''
-	@echo 'Available targets:'
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-install: ## Install Python dependencies
-	pip install -r requirements-minimal.txt
+setup: ## Sync Python (uv) and Web (npm) dependencies
+	uv sync --extra mcp --extra dev
+	cd web && npm install
 
-setup: ## Initial setup (create venv and install dependencies)
-	python3 -m venv .venv
-	. .venv/bin/activate && pip install --upgrade pip
-	. .venv/bin/activate && pip install -r requirements-minimal.txt
-	@echo "✅ Setup complete! Activate venv with: source .venv/bin/activate"
+up: ## Start local Neo4j 5 via Docker Compose
+	docker compose up -d neo4j
+	@echo "✅ Neo4j starting at http://localhost:7474 (bolt://localhost:7687)"
 
-start-neo4j: ## Start Neo4j container
-	docker run --name neo4j \
-		-p 7474:7474 -p 7687:7687 \
-		-d \
-		-v $$HOME/neo4j/data:/data \
-		-v $$HOME/neo4j/logs:/logs \
-		-v $$HOME/neo4j/import:/var/lib/neo4j/import \
-		-v $$HOME/neo4j/plugins:/plugins \
-		--env NEO4J_AUTH=neo4j/airfacts-pw \
-		neo4j:latest
-	@echo "⏳ Waiting for Neo4j to start..."
-	@sleep 30
-	@echo "✅ Neo4j started at http://localhost:7474"
+down: ## Stop local Neo4j container
+	docker compose down
 
-stop-neo4j: ## Stop and remove Neo4j container
-	docker stop neo4j || true
-	docker rm neo4j || true
-	@echo "✅ Neo4j stopped and removed"
+sync: ## Sync live OurAirports + ADSB.lol/VRS + Wikidata + live ADS-B graph into Neo4j
+	uv run python database/loader.py --mode full
 
-load-data: ## Load data from OpenFlights into Neo4j
-	cd database && python3 loader.py
-	@echo "✅ Data loaded successfully"
+seed: sync ## Alias for `make sync`
 
-start: ## Start the API server
-	cd api && uvicorn main:app --reload --host 0.0.0.0 --port 8000
+harvest: ## Harvest real-time airborne ADS-B routes across global hubs into Neo4j
+	uv run python database/loader.py --mode harvest
 
-dashboard: ## Start the Streamlit dashboard
+api: ## Run FastAPI server with hot reload on port 8000
+	uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
+
+mcp: ## Run Airfacts MCP server (stdio)
+	uv run --extra mcp python -m mcp_server.server
+
+web: ## Run React + Vite live radar web app on port 5173
+	cd web && npm run dev
+
+test: ## Run automated pytest suite
+	uv run --extra dev --extra mcp pytest -v
+
+dashboard: ## Start legacy Streamlit dashboard
 	cd dashboard && streamlit run app.py
 
-install-dashboard: ## Install dashboard dependencies
-	cd dashboard && pip install -r requirements.txt
-	@echo "✅ Dashboard dependencies installed"
-
-clean: ## Clean up Python cache files
+clean: ## Clean Python and build caches
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-	find . -type f -name "*.pyc" -delete
-	find . -type f -name "*.pyo" -delete
-	@echo "✅ Cleaned up cache files"
-
-test: ## Test API endpoints
-	@echo "Testing API endpoints..."
-	@curl -s http://localhost:8000/ | python3 -m json.tool
-	@echo "\n✅ API is responding"
-
-all: setup start-neo4j load-data ## Complete setup and start everything
-	@echo "✅ All setup complete!"
-	@echo "Run 'make start' to start the API server"
+	rm -rf .pytest_cache .ruff_cache web/dist
