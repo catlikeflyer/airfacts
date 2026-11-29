@@ -82,42 +82,82 @@ class FakeNeo4jSession:
                     }
                 ]
             )
-        if "shortestPath" in q:
+        if "allShortestPaths" in q or "shortestPath" in q:
             return FakeResult(
                 [
                     {
                         "airport_codes": ["MEX", "LAX", "NRT"],
-                        "idx": 0,
-                        "source": "MEX",
-                        "source_name": "Benito Juarez Intl",
-                        "source_city": "Mexico City",
-                        "source_lat": 19.4363,
-                        "source_lon": -99.0721,
-                        "destination": "LAX",
-                        "destination_name": "Los Angeles Intl",
-                        "destination_city": "Los Angeles",
-                        "destination_lat": 33.9425,
-                        "destination_lon": -118.4081,
-                        "airline": "AM",
-                        "airline_name": "Aeromexico",
-                        "distance_km": 2498.5,
+                        "legs": [
+                            {
+                                "source": "MEX",
+                                "source_name": "Benito Juarez Intl",
+                                "source_city": "Mexico City",
+                                "source_lat": 19.4363,
+                                "source_lon": -99.0721,
+                                "destination": "LAX",
+                                "destination_name": "Los Angeles Intl",
+                                "destination_city": "Los Angeles",
+                                "destination_lat": 33.9425,
+                                "destination_lon": -118.4081,
+                                "airline": "AM",
+                                "airline_name": "Aeromexico",
+                                "distance_km": 2498.5,
+                                "flight_numbers": ["AMX640", "AMX642"],
+                                "flight_count": 6,
+                            },
+                            {
+                                "source": "LAX",
+                                "source_name": "Los Angeles Intl",
+                                "source_city": "Los Angeles",
+                                "source_lat": 33.9425,
+                                "source_lon": -118.4081,
+                                "destination": "NRT",
+                                "destination_name": "Narita Intl",
+                                "destination_city": "Tokyo",
+                                "destination_lat": 35.7647,
+                                "destination_lon": 140.3864,
+                                "airline": "NH",
+                                "airline_name": "All Nippon Airways",
+                                "distance_km": 8752.1,
+                                "flight_numbers": ["ANA5", "ANA175"],
+                                "flight_count": 4,
+                            },
+                        ],
                     },
                     {
-                        "airport_codes": ["MEX", "LAX", "NRT"],
-                        "idx": 1,
-                        "source": "LAX",
-                        "source_name": "Los Angeles Intl",
-                        "source_city": "Los Angeles",
-                        "source_lat": 33.9425,
-                        "source_lon": -118.4081,
-                        "destination": "NRT",
-                        "destination_name": "Narita Intl",
-                        "destination_city": "Tokyo",
-                        "destination_lat": 35.7647,
-                        "destination_lon": 140.3864,
-                        "airline": "NH",
-                        "airline_name": "All Nippon Airways",
-                        "distance_km": 8752.1,
+                        "airport_codes": ["MEX", "SFO", "NRT"],
+                        "legs": [
+                            {
+                                "source": "MEX",
+                                "source_city": "Mexico City",
+                                "source_lat": 19.4363,
+                                "source_lon": -99.0721,
+                                "destination": "SFO",
+                                "destination_city": "San Francisco",
+                                "destination_lat": 37.6213,
+                                "destination_lon": -122.379,
+                                "airline": "UA",
+                                "airline_name": "United Airlines",
+                                "distance_km": 3032.0,
+                                "flight_numbers": ["UAL820"],
+                                "flight_count": 3,
+                            },
+                            {
+                                "source": "SFO",
+                                "source_city": "San Francisco",
+                                "source_lat": 37.6213,
+                                "source_lon": -122.379,
+                                "destination": "NRT",
+                                "destination_city": "Tokyo",
+                                "destination_lat": 35.7647,
+                                "destination_lon": 140.3864,
+                                "airline": "JL",
+                                "airline_name": "Japan Airlines",
+                                "distance_km": 8224.0,
+                                "flight_numbers": ["JAL1"],
+                                "flight_count": 2,
+                            },
+                        ],
                     },
                 ]
             )
@@ -422,12 +462,15 @@ async def test_fastapi_endpoints_and_edge_cache_headers(monkeypatch: pytest.Monk
         assert ap_resp.json()["Timezone"] == "-5.0"
         assert "s-maxage=3600" in ap_resp.headers.get("CDN-Cache-Control", "")
 
-        # 2. Multi-hop Neo4j shortest path
+        # 2. Multi-hop Neo4j top-3 shortest paths + flight numbers
         sp_resp = await client.get("/api/routes/shortest-path?source=MEX&destination=NRT&max_hops=3")
         assert sp_resp.status_code == 200
         sp_data = sp_resp.json()
         assert sp_data["hops"] == 2
         assert sp_data["airports"] == ["MEX", "LAX", "NRT"]
+        assert sp_data["legs"][0]["flight_numbers"] == ["AMX640", "AMX642"]
+        assert len(sp_data["alternatives"]) == 1
+        assert sp_data["alternatives"][0]["airports"] == ["MEX", "SFO", "NRT"]
 
         # 3. Live airport radar + weather + Neo4j airline join
         live_resp = await client.get("/api/live/airport/JFK?radius_nm=50")
@@ -518,6 +561,7 @@ def test_live_pipeline_transform_and_write_through():
     assert lax_jfk["Airline"] == "UA"
     assert lax_jfk["AirlineICAO"] == "UAL"
     assert lax_jfk["FlightCount"] == 2
+    assert lax_jfk["FlightNumbers"] == ["UAL1611", "UAL514"]
     assert 3970.0 < lax_jfk["Distance"] < 3990.0
 
     # Test real-time write-through route upsert

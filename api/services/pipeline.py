@@ -431,6 +431,10 @@ def transform_live_feeds(
             continue
         al_iata = code_to_airline_iata.get(raw_al, raw_al)
         al_icao = raw_al if len(raw_al) == 3 else airline_iata_to_icao.get(al_iata)
+        callsign = _clean(row.get("Callsign"), upper=True)
+        if not callsign:
+            num = _clean(row.get("Number"), upper=True)
+            callsign = f"{raw_al}{num}" if num else None
 
         if al_iata not in airlines_by_iata:
             airlines_by_iata[al_iata] = {
@@ -481,34 +485,34 @@ def transform_live_feeds(
                     "Stops": 0,
                     "Distance": dist_km,
                     "FlightCount": 1,
+                    "FlightNumbers": [callsign] if callsign else [],
                     "Equipment": None,
                     "UpdatedAt": sync_timestamp,
                     "LastSeenAt": None,
                 }
             else:
                 entry["FlightCount"] += 1
+                if callsign and callsign not in entry["FlightNumbers"] and len(entry["FlightNumbers"]) < 8:
+                    entry["FlightNumbers"].append(callsign)
 
-    # Normalize route keys expected by UPSERT_ROUTES_CYPHER
+    # Normalize route keys expected by UPSERT_ROUTES_BATCH_CYPHER
     route_rows = [
         {
             "Airline": r["Airline"],
             "AirlineICAO": r["AirlineICAO"],
-            "Source": r["Origin"],
+            "OriginAirport": r["Origin"],
             "Destination": r["Destination"],
             "Stops": r["Stops"],
             "Distance": r["Distance"],
             "FlightCount": r["FlightCount"],
+            "FlightNumbers": r["FlightNumbers"],
             "Equipment": r["Equipment"],
-            "FeedSource": r["Source"],
+            "Source": r["Source"],
             "UpdatedAt": r["UpdatedAt"],
             "LastSeenAt": r["LastSeenAt"],
         }
         for r in routes_agg.values()
     ]
-    # Map FeedSource -> Source after Source airport key rename check
-    for r in route_rows:
-        r["OriginAirport"] = r.pop("Source")
-        r["Source"] = r.pop("FeedSource")
 
     return (
         list(airports_by_iata.values()),
@@ -525,6 +529,10 @@ SET r.AirlineICAO = coalesce(row.AirlineICAO, r.AirlineICAO),
     r.Stops = coalesce(row.Stops, 0),
     r.Distance = coalesce(row.Distance, r.Distance),
     r.FlightCount = coalesce(row.FlightCount, r.FlightCount, 1),
+    r.FlightNumbers = CASE
+        WHEN row.FlightNumbers IS NOT NULL AND size(row.FlightNumbers) > 0 THEN row.FlightNumbers
+        ELSE coalesce(r.FlightNumbers, [])
+    END,
     r.Equipment = coalesce(row.Equipment, r.Equipment),
     r.Source = row.Source,
     r.UpdatedAt = row.UpdatedAt,
@@ -653,6 +661,7 @@ def upsert_live_route_in_neo4j(
         or _clean(resolved.airline_icao, upper=True)
         or resolved.callsign[:3].upper()
     )
+    flight_num = _clean(resolved.callsign_iata, upper=True) or _clean(resolved.callsign, upper=True)
     now_iso = datetime.now(timezone.utc).isoformat()
 
     dist_km: float | None = None
@@ -718,12 +727,18 @@ def upsert_live_route_in_neo4j(
             r.Stops = 0,
             r.Distance = $dist_km,
             r.FlightCount = 1,
+            r.FlightNumbers = CASE WHEN $flight_num IS NULL THEN [] ELSE [$flight_num] END,
             r.Equipment = $equipment,
             r.Source = 'adsb-live',
             r.UpdatedAt = $now,
             r.LastSeenAt = $now
         ON MATCH SET
             r.Distance = coalesce(r.Distance, $dist_km),
+            r.FlightNumbers = CASE
+                WHEN $flight_num IS NULL THEN coalesce(r.FlightNumbers, [])
+                WHEN $flight_num IN coalesce(r.FlightNumbers, []) THEN r.FlightNumbers
+                ELSE ([$flight_num] + coalesce(r.FlightNumbers, []))[0..10]
+            END,
             r.Equipment = coalesce($equipment, r.Equipment),
             r.LastSeenAt = $now
 
@@ -749,6 +764,7 @@ def upsert_live_route_in_neo4j(
         al_icao=_clean(resolved.airline_icao, upper=True),
         al_name=_clean(resolved.airline_name),
         dist_km=dist_km,
+        flight_num=flight_num,
         equipment=_clean(aircraft_type, upper=True),
         now=now_iso,
     ).single()

@@ -140,10 +140,21 @@ class ShortestPathLeg(BaseModel):
     airline: str
     airline_name: str | None = None
     distance_km: float | None = None
+    flight_numbers: list[str] = Field(default_factory=list)
+    flight_count: int | None = None
+
+
+class ShortestPathOption(BaseModel):
+    """Single ranked route option between two airports."""
+
+    hops: int
+    total_distance_km: float
+    airports: list[str]
+    legs: list[ShortestPathLeg]
 
 
 class ShortestPathResult(BaseModel):
-    """Multi-hop shortest path between two airports in Neo4j."""
+    """Top ranked route(s) between two airports in Neo4j."""
 
     source: str
     destination: str
@@ -151,6 +162,7 @@ class ShortestPathResult(BaseModel):
     total_distance_km: float
     airports: list[str]
     legs: list[ShortestPathLeg]
+    alternatives: list[ShortestPathOption] = Field(default_factory=list)
 
 
 class RouteEndpoint(BaseModel):

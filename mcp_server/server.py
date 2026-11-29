@@ -38,13 +38,14 @@ def search_airports(query: str, limit: int = 10) -> list[dict[str, Any]]:
 
 @mcp.tool()
 def find_shortest_route(
-    source_iata: str, destination_iata: str, max_hops: int = 3
+    source_iata: str, destination_iata: str, max_hops: int = 3, limit: int = 3
 ) -> dict[str, Any]:
-    """Find the shortest multi-hop flight route between two airports in the Neo4j graph."""
+    """Find the top ranked flight routes (with flight numbers) between two airports in the Neo4j graph."""
     result = get_shortest_route_path(
         source=source_iata,
         destination=destination_iata,
         max_hops=min(max(max_hops, 1), 5),
+        limit=min(max(limit, 1), 5),
     )
     return result.model_dump()
 

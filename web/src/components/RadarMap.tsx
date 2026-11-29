@@ -7,7 +7,7 @@ import {
   buildRangeCirclePolygon,
   LiveAircraft,
   MetarReport,
-  ShortestPathResult,
+  ShortestPathOption,
 } from "../lib/api";
 
 interface RadarMapProps {
@@ -18,7 +18,7 @@ interface RadarMapProps {
   selectedAircraft: LiveAircraft | null;
   activeAirport: AirportDetail | null;
   weather: MetarReport | null;
-  shortestPath: ShortestPathResult | null;
+  shortestPath: ShortestPathOption | null;
   onSelectAircraft: (ac: LiveAircraft) => void;
   onScanCoordinate: (lat: number, lon: number) => void;
 }
@@ -316,25 +316,37 @@ export function RadarMap({
     map.flyTo({ center: [centerLon, centerLat], zoom, duration: 1100 });
   }, [centerLat, centerLon, mapReady]);
 
-  // Fit bounds when a Neo4j shortest path is computed
+  // Center smoothly on the geodesic midpoint of the selected Neo4j route
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !shortestPath || shortestPath.legs.length === 0) return;
-    const coords: [number, number][] = [];
+
+    const legPoints: [number, number][] = [];
     for (const leg of shortestPath.legs) {
-      if (leg.source_lon != null && leg.source_lat != null) {
-        coords.push([leg.source_lon, leg.source_lat]);
-      }
-      if (leg.destination_lon != null && leg.destination_lat != null) {
-        coords.push([leg.destination_lon, leg.destination_lat]);
+      if (
+        leg.source_lon != null &&
+        leg.source_lat != null &&
+        leg.destination_lon != null &&
+        leg.destination_lat != null
+      ) {
+        const segs = buildGreatCircleSegments(
+          leg.source_lon,
+          leg.source_lat,
+          leg.destination_lon,
+          leg.destination_lat,
+          64
+        );
+        for (const seg of segs) {
+          legPoints.push(...seg);
+        }
       }
     }
-    if (coords.length >= 2) {
-      const bounds = coords.reduce(
-        (b, c) => b.extend(c),
-        new maplibregl.LngLatBounds(coords[0], coords[0])
-      );
-      map.fitBounds(bounds, { padding: 90, maxZoom: 6.5, duration: 1200 });
+
+    if (legPoints.length > 0) {
+      const mid = legPoints[Math.floor(legPoints.length / 2)];
+      const distKm = Math.max(shortestPath.total_distance_km || 0, 250);
+      const zoom = Math.max(1.8, Math.min(6.5, 6.8 - Math.log2(distKm / 250) * 0.85));
+      map.flyTo({ center: mid, zoom, duration: 1200 });
     }
   }, [shortestPath, mapReady]);
 

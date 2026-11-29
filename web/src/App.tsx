@@ -86,6 +86,7 @@ export function App() {
   const [routeDst, setRouteDst] = useState("NRT");
   const [maxHops, setMaxHops] = useState(3);
   const [shortestPath, setShortestPath] = useState<ShortestPathResult | null>(null);
+  const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
 
@@ -249,10 +250,11 @@ export function App() {
     }
   }, []);
 
-  const handleTrackCallsign = async (e: FormEvent) => {
-    e.preventDefault();
-    const cs = callsignInput.trim().toUpperCase();
+  const handleTrackCallsignDirect = async (csRaw: string) => {
+    const cs = csRaw.trim().toUpperCase();
     if (!cs) return;
+    setCallsignInput(cs);
+    setActiveTab("flight");
     setFlightLoading(true);
     setFlightError(null);
     try {
@@ -267,20 +269,40 @@ export function App() {
     }
   };
 
+  const handleTrackCallsign = async (e: FormEvent) => {
+    e.preventDefault();
+    await handleTrackCallsignDirect(callsignInput);
+  };
+
   const handleFindShortestPath = async (e: FormEvent) => {
     e.preventDefault();
     setRouteLoading(true);
     setRouteError(null);
     try {
-      const result = await api.getShortestPath(routeSrc, routeDst, maxHops);
+      const result = await api.getShortestPath(routeSrc, routeDst, maxHops, 3);
       setShortestPath(result);
+      setSelectedRouteIdx(0);
     } catch (err) {
       setShortestPath(null);
+      setSelectedRouteIdx(0);
       setRouteError(err instanceof Error ? err.message : "Route query failed");
     } finally {
       setRouteLoading(false);
     }
   };
+
+  const routeOptions = shortestPath
+    ? [
+        {
+          hops: shortestPath.hops,
+          total_distance_km: shortestPath.total_distance_km,
+          airports: shortestPath.airports,
+          legs: shortestPath.legs,
+        },
+        ...(shortestPath.alternatives ?? []),
+      ].slice(0, 3)
+    : [];
+  const activeRouteOption = routeOptions[selectedRouteIdx] ?? routeOptions[0] ?? null;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 lg:flex-row">
@@ -869,8 +891,8 @@ export function App() {
               {!health?.neo4j_connected && (
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
                   <strong>Neo4j Graph Offline:</strong> Start local Neo4j (`make up &amp;&amp; make
-                  seed`) or set `NEO4J_URI` to Neo4j AuraDB Free to enable multi-hop graph
-                  pathfinding across 67,000+ routes.
+                  sync`) or set `NEO4J_URI` to Neo4j AuraDB Free to enable multi-hop graph
+                  pathfinding across 185,000+ live routes.
                 </div>
               )}
 
@@ -939,12 +961,15 @@ export function App() {
                     type="submit"
                     className="flex-1 rounded-lg bg-violet-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-violet-400"
                   >
-                    {routeLoading ? "Querying Neo4j..." : "Find Shortest Graph Path"}
+                    {routeLoading ? "Querying Neo4j..." : "Find Top 3 Graph Routes"}
                   </button>
                   {shortestPath && (
                     <button
                       type="button"
-                      onClick={() => setShortestPath(null)}
+                      onClick={() => {
+                        setShortestPath(null);
+                        setSelectedRouteIdx(0);
+                      }}
                       className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:border-slate-600"
                     >
                       Clear
@@ -962,46 +987,120 @@ export function App() {
                 </div>
               )}
 
-              {shortestPath && (
+              {routeOptions.length > 0 && (
                 <section
                   aria-labelledby={`${uid}-path-result-heading`}
-                  className="space-y-3 rounded-xl border border-violet-500/30 bg-slate-950/80 p-3.5"
+                  className="space-y-2.5"
                 >
                   <div className="flex items-center justify-between">
                     <h2
                       id={`${uid}-path-result-heading`}
-                      className="font-mono text-sm font-bold text-violet-300"
+                      className="text-xs font-semibold uppercase tracking-wider text-slate-400"
                     >
-                      {shortestPath.airports.join(" → ")}
+                      Top {routeOptions.length} Graph Route{routeOptions.length > 1 ? "s" : ""}
                     </h2>
-                    <span className="font-mono text-xs text-slate-300">
-                      {Math.round(shortestPath.total_distance_km).toLocaleString()} km
+                    <span className="text-[11px] text-slate-400">
+                      Click a route to preview on globe
                     </span>
                   </div>
 
-                  <ol role="list" className="space-y-2 text-xs">
-                    {shortestPath.legs.map((leg, idx) => (
-                      <li
-                        key={`${leg.source}-${leg.destination}-${idx}`}
-                        className="rounded-lg border border-slate-800 bg-slate-900 p-2.5"
-                      >
-                        <div className="flex items-center justify-between font-mono font-semibold text-slate-100">
-                          <span>
-                            Leg {idx + 1}: {leg.source} → {leg.destination}
-                          </span>
-                          <span className="text-violet-300">
-                            {leg.distance_km != null ? `${Math.round(leg.distance_km)} km` : ""}
-                          </span>
+                  <div className="space-y-2.5">
+                    {routeOptions.map((option, optIdx) => {
+                      const isSelected = optIdx === selectedRouteIdx;
+                      return (
+                        <div
+                          key={`${option.airports.join("-")}-${option.legs.map((l) => l.airline).join("-")}-${optIdx}`}
+                          onClick={() => setSelectedRouteIdx(optIdx)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedRouteIdx(optIdx);
+                            }
+                          }}
+                          className={`cursor-pointer space-y-2.5 rounded-xl border p-3 transition ${
+                            isSelected
+                              ? "border-violet-400/70 bg-slate-950/95 ring-1 ring-violet-500/40"
+                              : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  isSelected
+                                    ? "bg-violet-500 text-slate-950"
+                                    : "bg-slate-800 text-slate-300"
+                                }`}
+                              >
+                                #{optIdx + 1}
+                              </span>
+                              <span className="font-mono text-sm font-bold text-violet-300">
+                                {option.airports.join(" → ")}
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs text-slate-300">
+                              {Math.round(option.total_distance_km).toLocaleString()} km
+                            </span>
+                          </div>
+
+                          <ol role="list" className="space-y-1.5 text-xs">
+                            {option.legs.map((leg, idx) => (
+                              <li
+                                key={`${leg.source}-${leg.destination}-${idx}`}
+                                className="rounded-lg border border-slate-800/90 bg-slate-900/90 p-2"
+                              >
+                                <div className="flex items-center justify-between font-mono font-semibold text-slate-100">
+                                  <span>
+                                    Leg {idx + 1}: {leg.source} → {leg.destination}
+                                  </span>
+                                  <span className="text-violet-300">
+                                    {leg.distance_km != null
+                                      ? `${Math.round(leg.distance_km)} km`
+                                      : ""}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  {leg.source_city ?? leg.source} to{" "}
+                                  {leg.destination_city ?? leg.destination} · Airline:{" "}
+                                  <span className="text-slate-200">
+                                    {leg.airline_name ?? leg.airline} ({leg.airline})
+                                  </span>
+                                </div>
+                                {leg.flight_numbers && leg.flight_numbers.length > 0 && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                    <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                                      Flights:
+                                    </span>
+                                    {leg.flight_numbers.slice(0, 5).map((fn) => (
+                                      <button
+                                        key={fn}
+                                        type="button"
+                                        title={`Track live flight ${fn}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void handleTrackCallsignDirect(fn);
+                                        }}
+                                        className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300 hover:border-sky-400 hover:bg-sky-500/20"
+                                      >
+                                        {fn}
+                                      </button>
+                                    ))}
+                                    {leg.flight_count && leg.flight_count > leg.flight_numbers.length && (
+                                      <span className="text-[10px] text-slate-500">
+                                        +{leg.flight_count - leg.flight_numbers.length} more
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-400">
-                          {leg.source_city} to {leg.destination_city} · Airline:{" "}
-                          <span className="text-slate-200">
-                            {leg.airline_name ?? leg.airline} ({leg.airline})
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                      );
+                    })}
+                  </div>
                 </section>
               )}
             </div>
@@ -1034,7 +1133,7 @@ export function App() {
           selectedAircraft={selectedAircraft}
           activeAirport={activeAirport}
           weather={weather}
-          shortestPath={shortestPath}
+          shortestPath={activeRouteOption}
           onSelectAircraft={(ac) => void handleSelectAircraft(ac)}
           onScanCoordinate={(lat, lon) => void loadCoordinateRadar(lat, lon, radiusNm)}
         />

@@ -109,6 +109,15 @@ export interface ShortestPathLeg {
   airline: string;
   airline_name?: string | null;
   distance_km?: number | null;
+  flight_numbers?: string[];
+  flight_count?: number | null;
+}
+
+export interface ShortestPathOption {
+  hops: number;
+  total_distance_km: number;
+  airports: string[];
+  legs: ShortestPathLeg[];
 }
 
 export interface ShortestPathResult {
@@ -118,6 +127,7 @@ export interface ShortestPathResult {
   total_distance_km: number;
   airports: string[];
   legs: ShortestPathLeg[];
+  alternatives?: ShortestPathOption[];
 }
 
 export interface HealthResponse {
@@ -164,9 +174,9 @@ export const api = {
     requestJson<ResolvedFlightRoute>(`/api/live/route/${encodeURIComponent(callsign)}`),
   getWeather: (code: string) =>
     requestJson<WeatherResponse>(`/api/weather/${encodeURIComponent(code)}`),
-  getShortestPath: (source: string, destination: string, maxHops: number) =>
+  getShortestPath: (source: string, destination: string, maxHops: number, limit = 3) =>
     requestJson<ShortestPathResult>(
-      `/api/routes/shortest-path?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}&max_hops=${maxHops}`
+      `/api/routes/shortest-path?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}&max_hops=${maxHops}&limit=${limit}`
     ),
 };
 
